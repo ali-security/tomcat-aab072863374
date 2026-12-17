@@ -147,6 +147,13 @@ public abstract class SimpleHttpClient {
         return responseLine;
     }
 
+    public int getStatusCode() {
+        if (responseLine.length() < 13) {
+            throw new IllegalStateException();
+        }
+        return Integer.parseInt(responseLine.substring(9, 12));
+    }
+
     public List<String> getResponseHeaders() {
         return responseHeaders;
     }
@@ -199,6 +206,26 @@ public abstract class SimpleHttpClient {
         Reader r = new InputStreamReader(is, encoding);
         reader = new BufferedReader(r);
     }
+
+    /**
+     * Use an already connected socket (e.g. an SSLSocket configured by the
+     * test) for the requests.
+     *
+     * @param socket The connected socket to use
+     *
+     * @throws IOException If the socket streams cannot be obtained
+     */
+    public void connect(Socket socket) throws IOException {
+        final String encoding = "ISO-8859-1";
+        this.socket = socket;
+        socket.setSoTimeout(10000);
+        OutputStream os = createOutputStream(socket);
+        writer = new OutputStreamWriter(os, encoding);
+        InputStream is = socket.getInputStream();
+        Reader r = new InputStreamReader(is, encoding);
+        reader = new BufferedReader(r);
+    }
+
     public void connect() throws UnknownHostException, IOException {
         connect(0,0);
     }

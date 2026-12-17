@@ -307,6 +307,32 @@ public class TestMapper extends LoggingBaseTest {
     }
 
     @Test
+    public void testMapHostTrailingPeriod() throws Exception {
+        // A fully qualified (absolute) host name maps to the same host as the
+        // relative host name, as is done for the strict SNI check
+        MappingData mappingData = new MappingData();
+        MessageBytes host = MessageBytes.newInstance();
+        host.setString("iowejoiejfoiew.");
+        MessageBytes uri = MessageBytes.newInstance();
+        uri.setString("/foo/bar/blah/bobou/foo");
+        uri.toChars();
+        uri.getCharChunk().setLimit(-1);
+
+        mapper.map(host, uri, null, mappingData);
+        Assert.assertEquals("blah7", mappingData.host.getName());
+        Assert.assertEquals("context2", mappingData.context.getName());
+        // The host name must be restored
+        Assert.assertEquals("iowejoiejfoiew.", host.getCharChunk().toString());
+
+        mappingData.recycle();
+        host.recycle();
+        host.setString("foo.net.");
+        mapper.map(host, uri, null, mappingData);
+        Assert.assertEquals("blah16", mappingData.host.getName());
+        Assert.assertEquals("foo.net.", host.getCharChunk().toString());
+    }
+
+    @Test
     public void testAddRemoveContextVersion() throws Exception {
         final String hostName = "iowejoiejfoiew";
         final int iowPos = 4;

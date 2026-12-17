@@ -27,6 +27,7 @@ import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -203,6 +204,17 @@ public abstract class AbstractEndpoint<S,U> {
 
     // ----------------------------------------------------------------- Properties
 
+    private boolean strictSni = true;
+
+    public boolean getStrictSni() {
+        return strictSni;
+    }
+
+    public void setStrictSni(boolean strictSni) {
+        this.strictSni = strictSni;
+    }
+
+
     private String defaultSSLHostConfigName = SSLHostConfig.DEFAULT_SSL_HOST_NAME;
     public String getDefaultSSLHostConfigName() {
         return defaultSSLHostConfigName;
@@ -368,14 +380,14 @@ public abstract class AbstractEndpoint<S,U> {
 
         if (sniHostName != null) {
             // First choice - direct match
-            result = sslHostConfigs.get(sniHostName);
+            result = findSSLHostConfig(sniHostName);
             if (result != null) {
                 return result;
             }
             // Second choice, wildcard match
             int indexOfDot = sniHostName.indexOf('.');
             if (indexOfDot > -1) {
-                result = sslHostConfigs.get("*" + sniHostName.substring(indexOfDot));
+                result = findSSLHostConfig("*" + sniHostName.substring(indexOfDot));
             }
         }
 
@@ -388,6 +400,51 @@ public abstract class AbstractEndpoint<S,U> {
             throw new IllegalStateException();
         }
         return result;
+    }
+
+
+    /*
+     * Host names are not case sensitive. The SSLHostConfig selected for a host
+     * name during the TLS handshake has to be the same one the strict SNI check
+     * (see checkSni()) selects for the same host name in any case, else the
+     * check could be bypassed by changing the case of the host name.
+     */
+    private SSLHostConfig findSSLHostConfig(String hostName) {
+        SSLHostConfig result = sslHostConfigs.get(hostName);
+        if (result == null) {
+            for (Map.Entry<String,SSLHostConfig> entry : sslHostConfigs.entrySet()) {
+                if (entry.getKey().equalsIgnoreCase(hostName)) {
+                    return entry.getValue();
+                }
+            }
+        }
+        return result;
+    }
+
+
+    /**
+     * Check if two host names share the same SSLHostConfig.
+     *
+     * @param sniHostName the host name from SNI, null if SNI is not in use
+     * @param protocolHostName the host name from the protocol
+     * @return true if SNI is not checked, if the SNI host name matches the protocol host name,
+     *    if both host names use the same SSLHostConfig configuration, if there is no SNI and the
+     *    protocol host name uses the default SSLHostConfig configuration, and false otherwise
+     */
+    public boolean checkSni(String sniHostName, String protocolHostName) {
+        if (protocolHostName != null && protocolHostName.endsWith(".")) {
+            protocolHostName = protocolHostName.substring(0, protocolHostName.length() - 1);
+        }
+        /*
+         * String.toLowerCase(Locale.ENGLISH) has slightly different behaviour to String.equalsIgnoreCase(String) so for
+         * consistency convert both host names to lower case first.
+         */
+        String lcProtocolHostName = protocolHostName != null ? protocolHostName.toLowerCase(Locale.ENGLISH) : null;
+        String lcSniHostName = sniHostName != null ? sniHostName.toLowerCase(Locale.ENGLISH) : null;
+
+        return (!strictSni || !isSSLEnabled()
+                || (lcSniHostName != null && lcSniHostName.equals(lcProtocolHostName))
+                || getSSLHostConfig(lcSniHostName) == getSSLHostConfig(lcProtocolHostName));
     }
 
 
