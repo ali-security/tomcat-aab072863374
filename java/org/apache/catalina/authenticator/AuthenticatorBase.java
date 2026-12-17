@@ -590,6 +590,11 @@ public abstract class AuthenticatorBase extends ValveBase
             authRequired = certs != null && certs.length > 0;
         }
 
+        if (!authRequired && isPreemptiveAuthRequired(request)) {
+            response.sendError(HttpServletResponse.SC_FORBIDDEN);
+            return;
+        }
+
         if ((authRequired || constraints != null) && allowCorsPreflightBypass(request)) {
             if (log.isDebugEnabled()) {
                 log.debug("CORS Preflight request bypassing authentication");
@@ -605,14 +610,21 @@ public abstract class AuthenticatorBase extends ValveBase
                 log.debug("Calling authenticate()");
             }
 
+            /*
+             * A component earlier in the processing chain (e.g. the RequestFilterValve) may require that the
+             * request is authenticated even if there is no security constraint. In that case authentication is
+             * mandatory and the request is not permitted to proceed without an authenticated user.
+             */
+            boolean preemptiveAuthRequired = isPreemptiveAuthRequired(request);
+
             if (jaspicContextState != null) {
                 if (jaspicContextState.serverAuthConfig == null) {
                     // JASPIC is configured but didn't initialise correctly
                     response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
                     return;
                 }
-                jaspicRequestState = getJaspicRequestState(
-                        jaspicContextState.serverAuthConfig, request, response, hasAuthConstraint);
+                jaspicRequestState = getJaspicRequestState(jaspicContextState.serverAuthConfig, request, response,
+                        hasAuthConstraint || preemptiveAuthRequired);
                 if (jaspicRequestState == null) {
                     // getJaspicRequestState() sets the HTTP status code
                     return;
@@ -626,9 +638,26 @@ public abstract class AuthenticatorBase extends ValveBase
              */
             String methodBeforeAuthentication = request.getMethod();
 
-            if (jaspicContextState == null && !doAuthenticate(request, response) ||
-                    jaspicContextState != null &&
-                            !authenticateJaspic(request, response, jaspicRequestState, false)) {
+            boolean authenticated;
+            if (jaspicContextState == null) {
+                authenticated = doAuthenticate(request, response);
+                if (authenticated && preemptiveAuthRequired && request.getUserPrincipal() == null) {
+                    /*
+                     * The authenticator does not support preemptive authentication (e.g. it does not require an
+                     * authenticated user) so the request was allowed without authenticating the user. Reject it.
+                     */
+                    response.sendError(HttpServletResponse.SC_FORBIDDEN);
+                    authenticated = false;
+                }
+            } else {
+                authenticated = authenticateJaspic(request, response, jaspicRequestState, preemptiveAuthRequired);
+                if (!authenticated && preemptiveAuthRequired && response.getStatus() == HttpServletResponse.SC_OK) {
+                    // The module did not provide a status code so reject the request
+                    response.sendError(HttpServletResponse.SC_FORBIDDEN);
+                }
+            }
+
+            if (!authenticated) {
                 if (log.isDebugEnabled()) {
                     log.debug("Failed authenticate() test");
                 }
@@ -1436,6 +1465,20 @@ public abstract class AuthenticatorBase extends ValveBase
         super.stopInternal();
 
         sso = null;
+    }
+
+
+    /**
+     * Is preemptive authentication required for this request. Typically triggered by a component earlier in the
+     * processing chain.
+     *
+     * @param request The request to check
+     *
+     * @return {@code true} if preemptive authentication is required, otherwise {@code false}
+     */
+    protected boolean isPreemptiveAuthRequired(Request request) {
+        Object flag = request.getAttribute(Globals.FORCE_PREEMPTIVE_AUTHENTICATION);
+        return Boolean.TRUE.equals(flag);
     }
 
 

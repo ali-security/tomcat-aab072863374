@@ -241,6 +241,8 @@ class Stream extends AbstractStream implements HeaderEmitter {
         if (inputBuffer != null) {
             inputBuffer.receiveReset();
         }
+        // No more data will be written for this stream so it must not remain in the connection's backlog
+        handler.removeFromBackLog(this);
         cancelAllocationRequests();
     }
 
@@ -836,6 +838,8 @@ class Stream extends AbstractStream implements HeaderEmitter {
             handler.closeConnection(http2Exception);
         }
         recycle();
+        // If processing of this stream has not started, it never will
+        handler.discardQueuedStream(this);
     }
 
 
