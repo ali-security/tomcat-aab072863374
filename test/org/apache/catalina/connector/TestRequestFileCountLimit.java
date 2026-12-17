@@ -116,6 +116,8 @@ public class TestRequestFileCountLimit extends TomcatBaseTest {
         ctx.addServletMappingDecoded("/parts", "parts");
 
         tomcat.getConnector().setMaxParameterCount(maxParameterCount);
+        // This test is about the maxParameterCount derived limit only
+        tomcat.getConnector().setMaxPartCount(-1);
         tomcat.start();
 
         Map<String,List<String>> reqHead = new HashMap<>();
